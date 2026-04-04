@@ -1,0 +1,5 @@
+/runs*
+/.venv
+multibob/data
+multibob/runs*
+__pycache__

@@ -1,0 +1,2 @@
+- [MultiBob end goal](project_goals.md) — continuously learning LLM with unlimited context via external memory
+- [User ML expertise](user_expertise.md) — deep ML knowledge, drives experimental direction, values honest results
