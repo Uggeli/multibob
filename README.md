@@ -1,39 +1,56 @@
 # MultiBob
 
-**Thesis:** A small model with curated context outperforms a larger model with raw context.
+Multi-agent retrieval-augmented reasoning system built on frozen GPT-2 Medium with LoRA adapters.
+
+## What It Does
+
+A small fast model (GPT-2 Medium, 355M params) runs multi-hop retrieval loops against a FAISS store, evaluates evidence using AMR (Abstract Meaning Representation) for semantic role matching, and produces a curated context brief. A larger model receives the brief and does the actual reasoning.
 
 ## Architecture
 
 ```
-Input tokens
-     │
-     ▼
-┌─────────────┐
-│ Filter/Store │  ← Small attention head scores token importance
-│              │  ← Writes high-signal embeddings to VectorStore
-└──────┬──────┘
-       │
-       ▼
-┌──────────────┐
-│ Retrieve/Build│  ← Queries store with current input
-│               │  ← Bayesian uncertainty loop: pull more if unsure
-│               │  ← Outputs fixed-width curated context
-└──────┬───────┘
-       │
-       ▼
-┌──────────────┐
-│   Reasoner   │  ← Frozen GPT-2 Small
-│              │  ← Sees only curated context + current input
-└──────────────┘
+┌──────── SUBCONSCIOUS (GPT-2 Medium + LoRA + AttnRes) ──────┐
+│                                                              │
+│  IntentBob ─── parses question type, complexity, entities    │
+│       │                                                      │
+│       ▼                                                      │
+│  AMR ReasonBob ←→ FAISS (nomic-embed-text-v1.5)             │
+│  • AMR slot analysis for semantic role matching              │
+│  • Deterministic follow-up queries from AMR entities         │
+│  • Discrete evaluate/answer modes                            │
+│  • AttnRes depth-selective residual connections               │
+│       │                                                      │
+│       ▼                                                      │
+│  Context brief (queries + facts + assessments)               │
+└──────────────────────┬───────────────────────────────────────┘
+                       ▼
+┌──────── CONSCIOUS (larger LLM via API) ──────────────────────┐
+│  Reasons over curated evidence, produces final answer        │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-## Core Question
+Each Bob is a LoRA adapter (~4.5M params) with its own isolated prompt format and a typed contract (`bob.py`). Hot-swapped on one GPU.
 
-Does curated context from a trained pipeline make a small model punch above its weight class?
+## Key Results
+
+- **Multi-hop reasoning solved** via AMR semantic role matching — the system correctly chains "Fire Scroll discovered in Ashenvale 1847" → "who Ashenvale 1847" → "Professor Helena Ashworth led the expedition"
+- **Unanswerable detection** — correctly refuses when evidence is insufficient
+- **Embedder matters more than architecture** — swapping GPT-2 mid-layer embeddings for nomic-embed jumped support accuracy from 56% to 88%
+- **Format isolation > masked loss** for specialist training — calibration accuracy 5/10 → 8/10
+
+## Research Log
+
+The full development history (30+ training runs across two phases) is in [RESEARCH_LOG.md](RESEARCH_LOG.md).
 
 ## Stack
 
 - Python 3.10+
-- PyTorch
-- FAISS for vector store
-- Frozen GPT-2 Small as reasoner
+- PyTorch + LoRA (PEFT)
+- FAISS for vector retrieval
+- amrlib (BART-base AMR parser)
+- nomic-embed-text-v1.5 for embeddings (via LM Studio / OpenAI-compatible API)
+- Frozen GPT-2 Medium as base model
+
+## Status
+
+Research codebase, not a library. Active development — currently training IntentBob v2 with diverse intent data and preparing for HotpotQA/TruthfulQA benchmarks.
