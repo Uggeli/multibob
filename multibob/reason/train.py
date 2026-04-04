@@ -18,6 +18,8 @@ from reason.unified_dataset import UnifiedDataset
 from reason.amr_reason_dataset import AMRReasonBobDataset
 from reason.intent_dataset import IntentDataset
 from reason.intent_dataset import collate_fn as intent_collate_fn
+from reason.animation_dataset import AnimationDataset
+from reason.animation_dataset import collate_fn as animation_collate_fn
 from reason.model import create_reason_model, save_checkpoint, load_checkpoint
 
 
@@ -110,6 +112,7 @@ def train(
     bob_role: str | None = None,
     embed_model: str | None = None,
     adversarial_path: str | None = None,
+    resume: str | None = None,
 ):
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -125,6 +128,11 @@ def train(
         num_compress_tokens=num_compress_tokens,
         enable_attn_res=enable_attn_res,
     )
+    # Resume from checkpoint (all weights loaded, all params stay trainable)
+    if resume:
+        load_checkpoint(model, resume)
+        print(f"Resumed from {resume}")
+
     # Load pretrained LM weights and freeze everything except Context Bob
     if freeze_lm:
         load_checkpoint(model, freeze_lm)
@@ -158,6 +166,8 @@ def train(
         )
     elif dataset_type == "intent":
         full_ds = IntentDataset(data_path, tokenizer, max_length=max_length)
+    elif dataset_type == "animation":
+        full_ds = AnimationDataset(data_path, tokenizer, max_length=max_length)
     elif dataset_type == "amr_reason_bob":
         embedder = None
         if embed_model:
@@ -179,7 +189,12 @@ def train(
     )
     print(f"Train: {train_size}, Val: {val_size}")
 
-    cfn = intent_collate_fn if dataset_type == "intent" else collate_fn
+    if dataset_type == "intent":
+        cfn = intent_collate_fn
+    elif dataset_type == "animation":
+        cfn = animation_collate_fn
+    else:
+        cfn = collate_fn
     train_loader = DataLoader(
         train_ds, batch_size=batch_size, shuffle=True, collate_fn=cfn,
         num_workers=2, pin_memory=True,
@@ -351,7 +366,7 @@ def main():
     parser.add_argument("--lora-r", type=int, default=16)
     parser.add_argument("--dataset-type", default="reason",
                         choices=["reason", "bayesian", "long", "unified",
-                                 "amr_reason_bob", "intent"],
+                                 "amr_reason_bob", "intent", "animation"],
                         help="Dataset format")
     parser.add_argument("--max-context-length", type=int, default=1024,
                         help="Position embedding length (1024=default, 4096=extended via PI)")
@@ -380,6 +395,8 @@ def main():
                              "E.g. 'nomic-embed-text-v1.5'")
     parser.add_argument("--adversarial-path", default=None,
                         help="Path to adversarial JSONL (amr_reason_bob only)")
+    parser.add_argument("--resume", default=None,
+                        help="Path to checkpoint to resume training from")
 
     args = parser.parse_args()
     train(**vars(args))

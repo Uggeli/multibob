@@ -110,6 +110,91 @@ class IntentBob(Bob):
 
 
 # ---------------------------------------------------------------------------
+# AnimationBob
+# ---------------------------------------------------------------------------
+
+VALID_ANIMATIONS = [
+    "idle", "greeting", "wave", "goodbye", "thinking", "explaining",
+    "searching", "writing", "processing", "hearing", "alert",
+    "congratulate", "get_attention", "get_artsy", "get_techy",
+    "get_wizardy", "checking", "print", "save", "send_mail",
+    "empty_trash", "look_up", "look_down", "look_left", "look_right",
+    "gesture_up", "gesture_down", "gesture_left", "gesture_right",
+    "idle_rope_pile",
+]
+
+VALID_ZIP_TARGETS = ["last_user", "last_bot", "none"]
+VALID_ZIP_POSITIONS = ["left", "right", "above", "below"]
+VALID_ZIP_ACTIONS = ["look", "gesture"]
+
+
+class AnimationBob(Bob):
+    """Picks Clippy animations for a given response.
+
+    Input: the user question + conscious model's text reply
+    Output: primary animation state, optional zip target/position/action
+    """
+
+    name = "animation"
+    description = "Selects Clippy avatar choreography for a response"
+    input_fields = ["question", "response"]
+    output_fields = ["state", "zip_target", "zip_position", "zip_action"]
+
+    def render_prompt(self, inputs: dict[str, Any]) -> str:
+        return (
+            f"Question: {inputs['question']}\n"
+            f"Response: {inputs['response']}\n"
+            "---\n"
+        )
+
+    def parse_output(self, text: str) -> dict[str, Any]:
+        result: dict[str, Any] = {
+            "state": "explaining",
+            "zip_target": "last_user",
+            "zip_position": "right",
+            "zip_action": "gesture",
+        }
+        for line in text.split("\n"):
+            line = line.strip()
+            if line.startswith("State:"):
+                raw = line[len("State:"):].strip().lower()
+                if raw in VALID_ANIMATIONS:
+                    result["state"] = raw
+            elif line.startswith("Zip:"):
+                parts = line[len("Zip:"):].strip().lower().split()
+                if len(parts) >= 1 and parts[0] in VALID_ZIP_TARGETS:
+                    result["zip_target"] = parts[0]
+                if len(parts) >= 2 and parts[1] in VALID_ZIP_POSITIONS:
+                    result["zip_position"] = parts[1]
+                if len(parts) >= 3 and parts[2] in VALID_ZIP_ACTIONS:
+                    result["zip_action"] = parts[2]
+        return result
+
+    @property
+    def stop_hints(self) -> list[str]:
+        return ["Zip:"]
+
+    def to_actions(self, parsed: dict[str, Any]) -> list[dict[str, Any]]:
+        """Convert parsed output to Clippy action list."""
+        actions: list[dict[str, Any]] = []
+
+        state = parsed.get("state", "explaining")
+        actions.append({"type": "state", "state": state, "delay_ms": 0})
+
+        target = parsed.get("zip_target", "none")
+        if target != "none":
+            actions.append({
+                "type": "zip",
+                "target": target,
+                "position": parsed.get("zip_position", "right"),
+                "action": parsed.get("zip_action", "gesture"),
+                "delay_ms": 500,
+            })
+
+        return actions
+
+
+# ---------------------------------------------------------------------------
 # AMR ReasonBob
 # ---------------------------------------------------------------------------
 

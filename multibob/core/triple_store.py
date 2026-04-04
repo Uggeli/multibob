@@ -13,8 +13,10 @@ Knowledge accumulates over each reasoning cycle.
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import penman
@@ -292,6 +294,73 @@ class TripleStore:
         self.groups.clear()
         self.all_triples.clear()
         self._adjacency.clear()
+
+    def save(self, directory: str | Path) -> None:
+        """Persist store to disk: FAISS index + metadata JSON."""
+        d = Path(directory)
+        d.mkdir(parents=True, exist_ok=True)
+
+        faiss.write_index(self.index, str(d / "index.faiss"))
+
+        meta = {
+            "dim": self.dim,
+            "groups": [
+                {
+                    "source_text": g.source_text,
+                    "embedding_idx": g.embedding_idx,
+                    "confidence": g.confidence,
+                    "triple_ids": [t.triple_id for t in g.triples],
+                }
+                for g in self.groups
+            ],
+            "triples": [
+                {
+                    "subject": t.subject,
+                    "relation": t.relation,
+                    "object": t.object,
+                    "source_text": t.source_text,
+                    "confidence": t.confidence,
+                    "triple_id": t.triple_id,
+                }
+                for t in self.all_triples
+            ],
+        }
+        (d / "meta.json").write_text(json.dumps(meta))
+
+    @classmethod
+    def load(cls, directory: str | Path) -> "TripleStore":
+        """Restore a store from disk."""
+        d = Path(directory)
+        meta = json.loads((d / "meta.json").read_text())
+
+        store = cls(dim=meta["dim"])
+        store.index = faiss.read_index(str(d / "index.faiss"))
+
+        # Rebuild triples
+        for td in meta["triples"]:
+            t = Triple(
+                subject=td["subject"],
+                relation=td["relation"],
+                object=td["object"],
+                source_text=td["source_text"],
+                confidence=td["confidence"],
+                triple_id=td["triple_id"],
+            )
+            store.all_triples.append(t)
+            store._adjacency[t.subject].append(t.triple_id)
+            store._adjacency[t.object].append(t.triple_id)
+
+        # Rebuild groups (link to triple objects by id)
+        for gd in meta["groups"]:
+            triples = [store.all_triples[tid] for tid in gd["triple_ids"]]
+            store.groups.append(TripleGroup(
+                triples=triples,
+                source_text=gd["source_text"],
+                embedding_idx=gd["embedding_idx"],
+                confidence=gd["confidence"],
+            ))
+
+        return store
 
     def _normalize(self, vec: np.ndarray) -> np.ndarray:
         vec = vec.reshape(1, -1).astype(np.float32)
