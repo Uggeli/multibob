@@ -3,3 +3,5 @@
 multibob/data
 multibob/runs*
 __pycache__
+
+/.claude/
